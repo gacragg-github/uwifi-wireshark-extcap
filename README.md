@@ -362,70 +362,172 @@ tshark -r /tmp/uwifi.fifo -c 10 &
 
 ## Windows
 
-Tested on Windows 11 with Wireshark 4.6 and an MT7921AU adapter (ALFA AWUS036AXML):
-capture on 2.4, 5 and 6GHz up to 80MHz, and repeated captures without replugging. The
-same `uwifi_extcap` script is used; `uwifi_extcap.bat` starts it, because Wireshark on
+This section is complete on its own: follow it instead of steps 1 and 2 above. Tested on
+Windows 11 with Wireshark 4.6 and an MT7921AU adapter (ALFA AWUS036AXML): capture on 2.4, 5
+and 6GHz up to 80MHz, Start/Stop in Wireshark, and repeated captures without replugging.
+Other adapters have not been tried on Windows yet.
+
+The same `uwifi_extcap` script is used. `uwifi_extcap.bat` starts it, because Wireshark on
 Windows runs only `.exe` and `.bat` extcaps.
 
-### 1. Build uwifi
+### W0. Requirements
 
-Windows support is on the `windows-msys2` branch of
-[this userspace-wifi fork](https://github.com/gacragg-github/userspace-wifi/tree/windows-msys2).
-Its README has the build steps (MSYS2 `msys` environment, libusb built from source).
-Copy the result into `%LOCALAPPDATA%\Programs\uwifi\`:
+- Windows 10 or 11, 64-bit.
+- [Wireshark](https://www.wireshark.org/download.html) 4.x.
+- [Python 3](https://www.python.org/downloads/windows/). In the installer, tick
+  **Add python.exe to PATH**. Check in a new PowerShell window: `py -3 --version` or
+  `python --version`. (A `python` that opens the Microsoft Store is Windows' placeholder,
+  not Python.)
+- Administrator rights once, for the two driver installs in W2.
+- A USB Wi-Fi adapter supported by `uwifi`.
+
+Run every command below in **PowerShell** unless it says otherwise.
+
+### W1. Get uwifi
+
+Either use a prebuilt bundle or build it. Both end with this layout:
 
 ```
-uwifi.exe
-msys-2.0.dll            (MSYS2 /usr/bin)
-msys-gcc_s-seh-1.dll    (MSYS2 /usr/bin)
-cygusb-1.0.dll          (the libusb you built, its bin directory)
-firmware\               (the repository's firmware directory, symlinks resolved: cp -rL)
+%LOCALAPPDATA%\Programs\uwifi\
+    uwifi.exe
+    msys-2.0.dll  msys-gcc_s-seh-1.dll  cygusb-1.0.dll
+    firmware\
 ```
 
-### 2. Drivers (administrator, once)
-
-- Bind each adapter's Wi-Fi interface to **WinUSB** with [Zadig](https://zadig.akeo.ie):
-  Options > List All Devices, pick the Wi-Fi interface (for the AWUS036AXML, USB ID
-  `0E8D 7961 03`; not interface `00`, which is Bluetooth), choose WinUSB, Replace Driver.
-  Programs that used the old driver (CommView, for example) no longer see that adapter.
-- Install [UsbDk](https://github.com/daynix/UsbDk/releases) (`UsbDk_1.0.22_x64.msi`).
-  Without it an MT7921/MT7925 adapter captures only once per plug-in.
-
-Check from PowerShell, not Git Bash (Git Bash's own MSYS runtime keeps environment
-variables from reaching `uwifi.exe`):
+**Prebuilt.** With a bundle ZIP (for example `uwifi-windows-x64-<commit>.zip`, whose top
+folder is `uwifi`):
 
 ```powershell
+Expand-Archive .\uwifi-windows-x64-*.zip "$env:LOCALAPPDATA\Programs" -Force
+Get-ChildItem "$env:LOCALAPPDATA\Programs\uwifi" -Recurse | Unblock-File
+Get-ChildItem "$env:LOCALAPPDATA\Programs\uwifi"
+```
+
+**Build.** Follow steps 1 to 4 of the Windows section of the
+[userspace-wifi `windows-msys2` README](https://github.com/gacragg-github/userspace-wifi/blob/windows-msys2/README.md#windows)
+(install MSYS2, build libusb, build uwifi, install). Step 4 copies everything to the
+location above.
+
+### W2. Drivers (administrator, once per adapter model)
+
+1. **WinUSB.** Plug in the adapter. Download [Zadig](https://zadig.akeo.ie) and run it
+   (it asks for administrator rights). Tick **Options > List All Devices** and pick the
+   adapter in the dropdown. The **USB ID** boxes under it must show the adapter's vendor
+   and product ID (W3's `uwifi.exe list` prints it, for example `0e8d:7961`). A combined
+   Wi-Fi + Bluetooth adapter shows a third box, the interface number: pick the Wi-Fi
+   interface. For the AWUS036AXML that is `0E8D 7961 03`; `00` is Bluetooth, leave it.
+   Choose **WinUSB** to the right of the arrow and click **Replace Driver**.
+   Programs that used the old driver (CommView, for example) no longer see that adapter.
+   To undo it, uninstall the device in Device Manager (tick "delete the driver" if offered)
+   and replug.
+2. **UsbDk.** Download `UsbDk_1.0.22_x64.msi` from
+   <https://github.com/daynix/UsbDk/releases> and run it. USB devices (keyboard, mouse,
+   network adapters) may disconnect for a moment; reboot if it asks. Without UsbDk an
+   MT7921/MT7925 adapter captures only once per plug-in.
+3. **Unplug the adapter and plug it back in.**
+
+### W3. Check uwifi
+
+Use PowerShell or cmd, not Git Bash or an MSYS2 shell. Those carry their own copy of the
+MSYS runtime, which conflicts with `uwifi.exe`'s: it then exits silently, and environment
+variables such as `UWIFI_USB_DEBUG` don't reach it.
+
+```powershell
+$uwifi = "$env:LOCALAPPDATA\Programs\uwifi"
 $env:UWIFI_USB_DEBUG = 1
-& "$env:LOCALAPPDATA\Programs\uwifi\uwifi.exe" list            # prints "usb: Windows backend UsbDk"
-& "$env:LOCALAPPDATA\Programs\uwifi\uwifi.exe" -F "$env:LOCALAPPDATA/Programs/uwifi/firmware" info -d 0
+& "$uwifi\uwifi.exe" list
+& "$uwifi\uwifi.exe" -F "$uwifi\firmware" -C US info -d 0
+& "$uwifi\uwifi.exe" -F "$uwifi\firmware" -C US capture -d 0 -c 6 -T 10 -w "$env:TEMP\t1.pcap"
+& "$uwifi\uwifi.exe" -F "$uwifi\firmware" -C US capture -d 0 -c 6 -T 10 -w "$env:TEMP\t2.pcap"
 ```
 
-### 3. Install the extcap
+- `list` prints `usb: Windows backend UsbDk` and your adapter. `WinUSB` there means UsbDk
+  isn't in use.
+- `info` loads the firmware and lists bands, channels and widths.
+- Each capture ends by itself after 10 seconds with a `total: N frames` line. The second
+  shows that the adapter reopens without a replug.
+- Replace `US` with your country code. Some drivers (rtw89) leave 6GHz off without one.
+- With several adapters, `-d` takes the index from `list`.
 
-The personal extcap folder is usually `%APPDATA%\Wireshark\extcap` (check with
-`tshark -G folders`). Copy both files there and build the channel cache:
+Stop a capture with `-T` or Ctrl+C, not by killing `uwifi.exe`: that skips the adapter's
+shutdown, and the next open may fail once.
+
+### W4. Install the extcap
+
+Find the personal extcap folder (usually `%APPDATA%\Wireshark\extcap`):
 
 ```powershell
+& "$env:ProgramFiles\Wireshark\tshark.exe" -G folders | Select-String extcap
+```
+
+Download this repository's `windows` branch and copy the two files there (change `$ext` if
+your personal extcap path differs):
+
+```powershell
+$zip = "$env:TEMP\uwifi-extcap.zip"
+Invoke-WebRequest https://github.com/gacragg-github/uwifi-wireshark-extcap/archive/refs/heads/windows.zip -OutFile $zip
+Expand-Archive $zip "$env:TEMP\uwifi-extcap" -Force
+$src = "$env:TEMP\uwifi-extcap\uwifi-wireshark-extcap-windows"
 $ext = "$env:APPDATA\Wireshark\extcap"
-New-Item -ItemType Directory -Force $ext
-Copy-Item uwifi_extcap, uwifi_extcap.bat $ext
+New-Item -ItemType Directory -Force $ext | Out-Null
+Copy-Item "$src\uwifi_extcap", "$src\uwifi_extcap.bat" $ext -Force
+Get-ChildItem $ext\uwifi_extcap* | Unblock-File
+```
+
+(Once this branch is merged, use `.../archive/refs/heads/main.zip` and the folder
+`uwifi-wireshark-extcap-main`.)
+
+The script finds `uwifi.exe` and its firmware in `%LOCALAPPDATA%\Programs\uwifi`. To use
+another location, or a country other than `US`, edit `UWIFI` or `COUNTRY` near the top of
+`$ext\uwifi_extcap`. `USE_SUDO` is ignored on Windows.
+
+Check it, then build the channel cache:
+
+```powershell
+& "$ext\uwifi_extcap.bat" --extcap-interfaces
 & "$ext\uwifi_extcap.bat" --refresh
 ```
 
-Python 3 must be on the PATH (the `py` launcher or `python`). The script finds `uwifi.exe`
-and its firmware in `%LOCALAPPDATA%\Programs\uwifi`; change `UWIFI` near the top if yours
-is elsewhere. `USE_SUDO` is ignored on Windows.
+The first prints an `interface {value=mt7921-0}...` line per adapter. The second prints
+the channel count per band.
 
-Then use it as in [3. Use it](#3-use-it). From tshark, the dialog options are preferences
-named after the interface with `-` replaced by `_`:
+### W5. Use it
+
+Start Wireshark, or choose **Capture > Refresh Interfaces** if it is already open. Each
+adapter appears as "uwifi <name> (<driver> <usb id>, <speed>)". Continue with
+[3. Use it](#3-use-it).
+
+For 40/80/160MHz, prefer the **Custom channels** field with the AP's own primary channel
+(for example `6g:5HE80` or `44VHT80`); see Limitations.
+
+From tshark, the dialog options are preferences named after the interface, with `-`
+replaced by `_`:
 
 ```powershell
-tshark -i mt7921-0 -o "extcap.mt7921_0.custom:6g:5HE80" -a duration:20 -w 6g.pcapng
+& "$env:ProgramFiles\Wireshark\tshark.exe" -i mt7921-0 -o "extcap.mt7921_0.custom:6g:5HE80" -a duration:20 -w "$env:TEMP\6g.pcapng"
 ```
 
 On Windows the extcap relays `uwifi`'s pcap output into Wireshark's pipe. When a capture
-ends, `uwifi` sees its output close and shuts the adapter down, so the next capture starts
-cleanly.
+stops, `uwifi` sees its output close and shuts the adapter down, so the next capture
+starts cleanly.
+
+### W6. Windows troubleshooting
+
+The extcap log is `%LOCALAPPDATA%\uwifi_extcap\uwifi_extcap.log`. It holds each capture's
+`uwifi` command line and `uwifi`'s output.
+
+| Symptom | Cause and fix |
+|---|---|
+| No uwifi interface in Wireshark | Run `& "$ext\uwifi_extcap.bat" --extcap-interfaces`. An error about Python means Python isn't on the PATH (W0). No `interface` lines means `uwifi.exe` wasn't found (check `UWIFI`) or lists no adapter (W3). Then Capture > Refresh Interfaces. |
+| Channel list shows only "2.4GHz ch 6" and "Hop 2.4+5GHz" | The channel cache is empty. Run `--refresh` (W4) or press the reload button in the dialog. |
+| `probe failed: -2` | The Wi-Fi interface isn't bound to WinUSB. Redo the Zadig step on the right interface. |
+| `usb: Windows backend WinUSB` | UsbDk isn't installed or didn't load. Install it, reboot, replug. |
+| `probe failed: -5`, `timed out`, or `could not reclaim interface ... Access denied` | A previous session didn't shut the adapter down. Try again once; if it persists, replug. If it happens every second time, UsbDk isn't in use. |
+| `uwifi.exe` prints nothing and exits | Started from Git Bash or an MSYS2 shell. Use PowerShell or cmd. |
+| `firmware ... not found` | `-F` doesn't point at `%LOCALAPPDATA%\Programs\uwifi\firmware`, or a build copied it without `cp -L`. |
+
+More `uwifi`-side items are in the
+[userspace-wifi Windows troubleshooting table](https://github.com/gacragg-github/userspace-wifi/blob/windows-msys2/README.md#troubleshooting).
 
 ## Files and commands
 
@@ -523,8 +625,7 @@ metadata. Capture only where you are authorized to, and follow local regulations
   tuned that way can miss the legacy frames (beacons) an AP sends on another primary
   channel in the block. In one Windows test, `6g:1HE80` caught 3 frames where `6g:5HE80`,
   the AP's primary, caught 142 beacons. Use the custom field with the AP's primary.
-- Windows was tested only with an MT7921AU and Wireshark 4.6, and stopping a capture only
-  through tshark's `-a duration`.
+- Windows was tested only with an MT7921AU and Wireshark 4.6.
 
 ## Disclaimer
 
