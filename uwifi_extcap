@@ -17,26 +17,54 @@
 # with this program; if not, see <https://www.gnu.org/licenses/>.
 # SPDX-License-Identifier: GPL-2.0-or-later
 
-# ~/.local/lib/wireshark/extcap/uwifi_extcap   (chmod +x)
+# macOS/Linux: <personal extcap path>/uwifi_extcap   (chmod +x)
+# Windows:     <personal extcap path>\uwifi_extcap with uwifi_extcap.bat beside it
 import argparse, json, os, re, subprocess, sys
 
-UWIFI = "/usr/local/bin/uwifi"          # confirm with: command -v uwifi
+WINDOWS = os.name == "nt"
+
+if WINDOWS:
+    _LOCAL = os.environ.get("LOCALAPPDATA", os.path.expanduser("~"))
+    UWIFI = os.path.join(_LOCAL, "Programs", "uwifi", "uwifi.exe")
+    # Firmware shipped beside uwifi.exe; "" to use uwifi's own search path
+    FW_DIR = os.path.join(os.path.dirname(UWIFI), "firmware")
+else:
+    UWIFI = "/usr/local/bin/uwifi"      # confirm with: command -v uwifi
+    FW_DIR = ""
 # Set to True only if `uwifi info` and `uwifi capture` need sudo on your
-# machine. The sudoers rule (see README) is then required.
+# machine. The sudoers rule (see README) is then required. Not used on Windows.
 USE_SUDO = False
 # Regulatory country passed to uwifi as -C, e.g. "US" or "DE"; "" for none.
 # Some drivers (rtw89, the RTL8912AU/RTL8922AU) leave 6GHz disabled without one.
 # After changing it, press the Channel reload button so the list is rebuilt.
 COUNTRY = "US"
-CACHE = os.path.expanduser("~/.cache/uwifi_extcap.json")
-LOG   = "/tmp/uwifi_extcap.log"
+if WINDOWS:
+    _STATE = os.path.join(_LOCAL, "uwifi_extcap")
+    CACHE = os.path.join(_STATE, "cache.json")
+    LOG   = os.path.join(_STATE, "uwifi_extcap.log")
+else:
+    CACHE = os.path.expanduser("~/.cache/uwifi_extcap.json")
+    LOG   = "/tmp/uwifi_extcap.log"
+
+# Keep uwifi from opening a console window when Wireshark starts it on Windows
+RUN_KW = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {}
 
 
 def uwifi_cmd(*args):
     """Command line for running uwifi, through `sudo -n` if USE_SUDO is set."""
-    base = ["sudo", "-n", UWIFI] if USE_SUDO else [UWIFI]
+    base = ["sudo", "-n", UWIFI] if USE_SUDO and not WINDOWS else [UWIFI]
     country = ["-C", COUNTRY] if COUNTRY else []
-    return base + country + list(args)
+    fw = ["-F", FW_DIR.replace("\\", "/")] if FW_DIR else []
+    return base + country + fw + list(args)
+
+
+def log(msg):
+    try:
+        os.makedirs(os.path.dirname(LOG), exist_ok=True)
+        with open(LOG, "a") as f:
+            f.write(msg + "\n")
+    except Exception:
+        pass
 
 
 # ---- cache / adapter discovery ---------------------------------------------
@@ -58,7 +86,7 @@ def get_adapters():
     """Parse `uwifi list`; fall back to the cached list if it fails."""
     try:
         out = subprocess.run([UWIFI, "list"], capture_output=True,
-                             text=True, timeout=15).stdout
+                             text=True, timeout=15, **RUN_KW).stdout
         ad = []
         for line in out.splitlines()[1:]:
             p = line.split()
@@ -109,16 +137,13 @@ def refresh_one(ad):
     """Run `uwifi info` for one adapter, update the cache, return bands or None."""
     try:
         r = subprocess.run(uwifi_cmd("info", "-d", str(ad["index"])),
-                           capture_output=True, text=True, timeout=90)
+                           capture_output=True, text=True, timeout=90, **RUN_KW)
     except Exception as e:
-        with open(LOG, "a") as f:
-            f.write("info %s failed: %s\n" % (ad["name"], e))
+        log("info %s failed: %s" % (ad["name"], e))
         return None
     b = parse_info(r.stdout)
     if not b:
-        with open(LOG, "a") as f:
-            f.write("info %s: no bands parsed: %s\n" %
-                    (ad["name"], r.stderr.strip()[:300]))
+        log("info %s: no bands parsed: %s" % (ad["name"], r.stderr.strip()[:300]))
         return None
     c = load_cache()
     c.setdefault("info", {})[ad["name"]] = b
@@ -269,8 +294,7 @@ if a.capture:
     idx = next((x["index"] for x in get_adapters()
                 if x["name"] == a.extcap_interface), None)
     if idx is None:
-        with open(LOG, "a") as f:
-            f.write("adapter %r not found\n" % a.extcap_interface)
+        log("adapter %r not found" % a.extcap_interface)
         sys.exit(1)
     preset = a.custom or a.preset
     if preset.startswith("hop:"):
@@ -280,9 +304,37 @@ if a.capture:
         cargs = ["-b", preset[4:], "-W", widths, "-t", "250"]
     else:
         cargs = ["-c", preset]
+    cmd = uwifi_cmd("capture", "-d", str(idx), *cargs, "-w", "-")
+    if WINDOWS:
+        # Wireshark's fifo is a Windows named pipe, which uwifi (a Cygwin
+        # program) can't be handed directly, and exec doesn't replace the
+        # process on Windows. Relay uwifi's pcap stdout into the pipe instead.
+        # However the capture ends (Wireshark closes the pipe or kills this
+        # script), uwifi's next write fails and it shuts the adapter down
+        # cleanly, so the next capture opens without a replug.
+        log("capture %s: %s" % (a.extcap_interface, " ".join(cmd)))
+        os.makedirs(os.path.dirname(LOG), exist_ok=True)
+        with open(LOG, "ab") as err, open(a.fifo, "wb", buffering=0) as fifo:
+            p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=err,
+                                 stdin=subprocess.DEVNULL, **RUN_KW)
+            try:
+                while True:
+                    chunk = p.stdout.read1(65536)
+                    if not chunk:
+                        break
+                    fifo.write(chunk)
+            except OSError:
+                pass
+            finally:
+                p.stdout.close()
+                try:
+                    p.wait(timeout=20)
+                except subprocess.TimeoutExpired:
+                    log("uwifi did not stop; killing it")
+                    p.kill()
+        sys.exit(0)
     out = os.open(a.fifo, os.O_WRONLY)
     err = os.open(LOG, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
     os.dup2(out, 1)
     os.dup2(err, 2)
-    cmd = uwifi_cmd("capture", "-d", str(idx), *cargs, "-w", "-")
     os.execvp(cmd[0], cmd)

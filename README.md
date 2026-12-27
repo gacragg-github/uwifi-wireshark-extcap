@@ -1,6 +1,6 @@
 # uwifi-wireshark-extcap
 
-Wireshark extcap interfaces for USB Wi-Fi adapters on macOS, built on
+Wireshark extcap interfaces for USB Wi-Fi adapters on macOS and Windows, built on
 [userspace-wifi](https://github.com/kismetwireless/userspace-wifi) (`uwifi`).
 Each USB adapter that `uwifi` supports appears as its own capture interface in
 Wireshark, with a per-adapter channel dropdown, so you can capture 802.11
@@ -23,7 +23,7 @@ monitor-mode traffic from the Wireshark start page without a terminal.
 
 - macOS and Wireshark 4.x. Developed on an Intel MacBook Pro (macOS 26,
   Wireshark 4.6) and also run on an Apple M2 MacBook (macOS 27.2). Linux has not
-  been tested.
+  been tested. For Windows, see [Windows](#windows); the steps below are for macOS.
 - Python 3 (included with the macOS command line tools).
 - `uwifi`, built and working (next section).
 - A USB Wi-Fi adapter supported by `uwifi`. Tested through this extcap with
@@ -360,13 +360,80 @@ tshark -r /tmp/uwifi.fifo -c 10 &
 4. Start. To capture on two adapters at once, select both and give each a different
    channel, then filter with `frame.interface_name == "mt7925-0"`.
 
+## Windows
+
+Tested on Windows 11 with Wireshark 4.6 and an MT7921AU adapter (ALFA AWUS036AXML):
+capture on 2.4, 5 and 6GHz up to 80MHz, and repeated captures without replugging. The
+same `uwifi_extcap` script is used; `uwifi_extcap.bat` starts it, because Wireshark on
+Windows runs only `.exe` and `.bat` extcaps.
+
+### 1. Build uwifi
+
+Windows support is on the `windows-msys2` branch of
+[this userspace-wifi fork](https://github.com/gacragg-github/userspace-wifi/tree/windows-msys2).
+Its README has the build steps (MSYS2 `msys` environment, libusb built from source).
+Copy the result into `%LOCALAPPDATA%\Programs\uwifi\`:
+
+```
+uwifi.exe
+msys-2.0.dll            (MSYS2 /usr/bin)
+msys-gcc_s-seh-1.dll    (MSYS2 /usr/bin)
+cygusb-1.0.dll          (the libusb you built, its bin directory)
+firmware\               (the repository's firmware directory, symlinks resolved: cp -rL)
+```
+
+### 2. Drivers (administrator, once)
+
+- Bind each adapter's Wi-Fi interface to **WinUSB** with [Zadig](https://zadig.akeo.ie):
+  Options > List All Devices, pick the Wi-Fi interface (for the AWUS036AXML, USB ID
+  `0E8D 7961 03`; not interface `00`, which is Bluetooth), choose WinUSB, Replace Driver.
+  Programs that used the old driver (CommView, for example) no longer see that adapter.
+- Install [UsbDk](https://github.com/daynix/UsbDk/releases) (`UsbDk_1.0.22_x64.msi`).
+  Without it an MT7921/MT7925 adapter captures only once per plug-in.
+
+Check from PowerShell, not Git Bash (Git Bash's own MSYS runtime keeps environment
+variables from reaching `uwifi.exe`):
+
+```powershell
+$env:UWIFI_USB_DEBUG = 1
+& "$env:LOCALAPPDATA\Programs\uwifi\uwifi.exe" list            # prints "usb: Windows backend UsbDk"
+& "$env:LOCALAPPDATA\Programs\uwifi\uwifi.exe" -F "$env:LOCALAPPDATA/Programs/uwifi/firmware" info -d 0
+```
+
+### 3. Install the extcap
+
+The personal extcap folder is usually `%APPDATA%\Wireshark\extcap` (check with
+`tshark -G folders`). Copy both files there and build the channel cache:
+
+```powershell
+$ext = "$env:APPDATA\Wireshark\extcap"
+New-Item -ItemType Directory -Force $ext
+Copy-Item uwifi_extcap, uwifi_extcap.bat $ext
+& "$ext\uwifi_extcap.bat" --refresh
+```
+
+Python 3 must be on the PATH (the `py` launcher or `python`). The script finds `uwifi.exe`
+and its firmware in `%LOCALAPPDATA%\Programs\uwifi`; change `UWIFI` near the top if yours
+is elsewhere. `USE_SUDO` is ignored on Windows.
+
+Then use it as in [3. Use it](#3-use-it). From tshark, the dialog options are preferences
+named after the interface with `-` replaced by `_`:
+
+```powershell
+tshark -i mt7921-0 -o "extcap.mt7921_0.custom:6g:5HE80" -a duration:20 -w 6g.pcapng
+```
+
+On Windows the extcap relays `uwifi`'s pcap output into Wireshark's pipe. When a capture
+ends, `uwifi` sees its output close and shuts the adapter down, so the next capture starts
+cleanly.
+
 ## Files and commands
 
 | Item | Purpose |
 |------|---------|
-| `uwifi_extcap --refresh` | Rebuild the channel cache for all adapters from a terminal |
-| `~/.cache/uwifi_extcap.json` | Cached adapter and channel data |
-| `/tmp/uwifi_extcap.log` | Errors from `uwifi`, written during captures and refreshes |
+| `uwifi_extcap --refresh` | Rebuild the channel cache for all adapters from a terminal (`uwifi_extcap.bat --refresh` on Windows) |
+| `~/.cache/uwifi_extcap.json` | Cached adapter and channel data (`%LOCALAPPDATA%\uwifi_extcap\cache.json` on Windows) |
+| `/tmp/uwifi_extcap.log` | Errors from `uwifi`, written during captures and refreshes (`%LOCALAPPDATA%\uwifi_extcap\uwifi_extcap.log` on Windows) |
 
 `uwifi` prints a per-channel statistics table (frames, bad FCS, legacy/HT/VHT/HE
 counts) to stderr. The extcap saves it in the log.
@@ -452,6 +519,12 @@ metadata. Capture only where you are authorized to, and follow local regulations
 - 160MHz was verified only on the mt7925u, and only for receive.
 - Comparisons between adapters and widths so far used sequential captures, not
   simultaneous ones.
+- Wide dropdown entries use the first channel of the block as the primary. A receiver
+  tuned that way can miss the legacy frames (beacons) an AP sends on another primary
+  channel in the block. In one Windows test, `6g:1HE80` caught 3 frames where `6g:5HE80`,
+  the AP's primary, caught 142 beacons. Use the custom field with the AP's primary.
+- Windows was tested only with an MT7921AU and Wireshark 4.6, and stopping a capture only
+  through tshark's `-a duration`.
 
 ## Disclaimer
 
