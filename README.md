@@ -395,11 +395,14 @@ Either use a prebuilt bundle or build it. Both end with this layout:
     firmware\
 ```
 
-**Prebuilt.** With a bundle ZIP (for example `uwifi-windows-x64-<commit>.zip`, whose top
-folder is `uwifi`):
+**Prebuilt.** Download the ZIP from the
+[userspace-wifi releases page](https://github.com/gacragg-github/userspace-wifi/releases/latest)
+(its top folder is `uwifi`) and extract it. In PowerShell:
 
 ```powershell
-Expand-Archive .\uwifi-windows-x64-*.zip "$env:LOCALAPPDATA\Programs" -Force
+$zip = "$HOME\Downloads\uwifi-windows-x64-windows-v1.0.zip"
+Invoke-WebRequest https://github.com/gacragg-github/userspace-wifi/releases/download/windows-v1.0/uwifi-windows-x64-windows-v1.0.zip -OutFile $zip
+Expand-Archive $zip "$env:LOCALAPPDATA\Programs" -Force
 Get-ChildItem "$env:LOCALAPPDATA\Programs\uwifi" -Recurse | Unblock-File
 Get-ChildItem "$env:LOCALAPPDATA\Programs\uwifi"
 ```
