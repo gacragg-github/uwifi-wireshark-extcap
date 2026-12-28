@@ -443,7 +443,8 @@ $env:UWIFI_USB_DEBUG = 1
 
 - `list` prints `usb: Windows backend UsbDk` and your adapter. `WinUSB` there means UsbDk
   isn't in use.
-- `info` loads the firmware and lists bands, channels and widths.
+- `info` loads the firmware and lists bands, channels and widths. `-F` is optional:
+  uwifi also looks in the `firmware` folder beside `uwifi.exe`.
 - Each capture ends by itself after 10 seconds with a `total: N frames` line. The second
   shows that the adapter reopens without a replug.
 - Replace `US` with your country code. Some drivers (rtw89) leave 6GHz off without one.
@@ -527,7 +528,7 @@ The extcap log is `%LOCALAPPDATA%\uwifi_extcap\uwifi_extcap.log`. It holds each 
 | `usb: Windows backend WinUSB` | UsbDk isn't installed or didn't load. Install it, reboot, replug. |
 | `probe failed: -5`, `timed out`, or `could not reclaim interface ... Access denied` | A previous session didn't shut the adapter down. Try again once; if it persists, replug. If it happens every second time, UsbDk isn't in use. |
 | `uwifi.exe` prints nothing and exits | Started from Git Bash or an MSYS2 shell. Use PowerShell or cmd. |
-| `firmware ... not found` | `-F` doesn't point at `%LOCALAPPDATA%\Programs\uwifi\firmware`, or a build copied it without `cp -L`. |
+| `failed to load firmware` or `firmware ... not found` | `-F` doesn't point at `%LOCALAPPDATA%\Programs\uwifi\firmware`. If you built uwifi, check for firmware files of only a few bytes: those are unresolved symlinks (redo step 4 of the uwifi build). |
 
 More `uwifi`-side items are in the
 [userspace-wifi Windows troubleshooting table](https://github.com/gacragg-github/userspace-wifi/blob/windows-msys2/README.md#troubleshooting).
