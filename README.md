@@ -363,9 +363,10 @@ tshark -r /tmp/uwifi.fifo -c 10 &
 ## Windows
 
 This section is complete on its own: follow it instead of steps 1 and 2 above. Tested on
-Windows 11 with Wireshark 4.6 and an MT7921AU adapter (ALFA AWUS036AXML): capture on 2.4, 5
-and 6GHz up to 80MHz, Start/Stop in Wireshark, and repeated captures without replugging.
-Other adapters have not been tried on Windows yet.
+two Windows 11 PCs with Wireshark 4.6 and three adapters: mt7921u (ALFA AWUS036AXML),
+mt7925u and mt76x2u. Capture on 2.4, 5 and 6GHz up to 80MHz, all three adapters at once,
+Start/Stop in Wireshark, and repeated captures without replugging. Realtek adapters have not
+been tried on Windows yet.
 
 The same `uwifi_extcap` script is used. `uwifi_extcap.bat` starts it, because Wireshark on
 Windows runs only `.exe` and `.bat` extcaps.
@@ -404,7 +405,7 @@ Get-ChildItem "$env:LOCALAPPDATA\Programs\uwifi"
 ```
 
 **Build.** Follow steps 1 to 4 of the Windows section of the
-[userspace-wifi `windows-msys2` README](https://github.com/gacragg-github/userspace-wifi/blob/windows-msys2/README.md#windows)
+[userspace-wifi fork README](https://github.com/gacragg-github/userspace-wifi#windows)
 (install MSYS2, build libusb, build uwifi, install). Step 4 copies everything to the
 location above.
 
@@ -464,22 +465,19 @@ Find the personal extcap folder (usually `%APPDATA%\Wireshark\extcap`):
 & "$env:ProgramFiles\Wireshark\tshark.exe" -G folders | Select-String extcap
 ```
 
-Download this repository's `windows` branch and copy the two files there (change `$ext` if
+Download this repository and copy the two files there (change `$ext` if
 your personal extcap path differs):
 
 ```powershell
 $zip = "$env:TEMP\uwifi-extcap.zip"
-Invoke-WebRequest https://github.com/gacragg-github/uwifi-wireshark-extcap/archive/refs/heads/windows.zip -OutFile $zip
+Invoke-WebRequest https://github.com/gacragg-github/uwifi-wireshark-extcap/archive/refs/heads/main.zip -OutFile $zip
 Expand-Archive $zip "$env:TEMP\uwifi-extcap" -Force
-$src = "$env:TEMP\uwifi-extcap\uwifi-wireshark-extcap-windows"
+$src = "$env:TEMP\uwifi-extcap\uwifi-wireshark-extcap-main"
 $ext = "$env:APPDATA\Wireshark\extcap"
 New-Item -ItemType Directory -Force $ext | Out-Null
 Copy-Item "$src\uwifi_extcap", "$src\uwifi_extcap.bat" $ext -Force
 Get-ChildItem $ext\uwifi_extcap* | Unblock-File
 ```
-
-(Once this branch is merged, use `.../archive/refs/heads/main.zip` and the folder
-`uwifi-wireshark-extcap-main`.)
 
 The script finds `uwifi.exe` and its firmware in `%LOCALAPPDATA%\Programs\uwifi`. To use
 another location, or a country other than `US`, edit `UWIFI` or `COUNTRY` near the top of
@@ -531,7 +529,7 @@ The extcap log is `%LOCALAPPDATA%\uwifi_extcap\uwifi_extcap.log`. It holds each 
 | `failed to load firmware` or `firmware ... not found` | `-F` doesn't point at `%LOCALAPPDATA%\Programs\uwifi\firmware`. If you built uwifi, check for firmware files of only a few bytes: those are unresolved symlinks (redo step 4 of the uwifi build). |
 
 More `uwifi`-side items are in the
-[userspace-wifi Windows troubleshooting table](https://github.com/gacragg-github/userspace-wifi/blob/windows-msys2/README.md#troubleshooting).
+[userspace-wifi fork's Windows troubleshooting table](https://github.com/gacragg-github/userspace-wifi#troubleshooting).
 
 ## Files and commands
 
@@ -629,7 +627,7 @@ metadata. Capture only where you are authorized to, and follow local regulations
   tuned that way can miss the legacy frames (beacons) an AP sends on another primary
   channel in the block. In one Windows test, `6g:1HE80` caught 3 frames where `6g:5HE80`,
   the AP's primary, caught 142 beacons. Use the custom field with the AP's primary.
-- Windows was tested only with an MT7921AU and Wireshark 4.6.
+- Windows was tested with mt7921u, mt7925u and mt76x2u adapters and Wireshark 4.6 only.
 
 ## Disclaimer
 
