@@ -447,7 +447,10 @@ $env:UWIFI_USB_DEBUG = 1
 - Each capture ends by itself after 10 seconds with a `total: N frames` line. The second
   shows that the adapter reopens without a replug.
 - Replace `US` with your country code. Some drivers (rtw89) leave 6GHz off without one.
-- With several adapters, `-d` takes the index from `list`.
+- With several adapters, pass `-d` the adapter's USB path from `list` (for example
+  `-d 35-1`) or its interface name (`-d mt7925-0`), not the index. When one adapter is
+  released, Windows re-enumerates it, and for a moment the indexes of the others shift.
+  The extcap does this itself.
 
 Stop a capture with `-T` or Ctrl+C, not by killing `uwifi.exe`: that skips the adapter's
 shutdown, and the next open may fail once.
